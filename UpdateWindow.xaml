@@ -12,14 +12,14 @@
         WindowStyle="None" ResizeMode="CanResize"
         FontFamily="Microsoft YaHei UI, Segoe UI"
         FontSize="13"
-        Background="{StaticResource WindowBackgroundBrush}">
+        Background="{DynamicResource WindowBg}">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="48" ResizeBorderThickness="6"
                             GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
 
-    <Border Background="{StaticResource WindowBackgroundBrush}"
-            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+    <Border Background="{DynamicResource WindowBg}"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="48"/>
@@ -28,11 +28,11 @@
             </Grid.RowDefinitions>
 
             <!-- 标题栏 -->
-            <Border Grid.Row="0" Background="{StaticResource SurfaceBrush}"
-                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+            <Border Grid.Row="0" Background="{DynamicResource WindowBgAlt}"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
                 <Grid Margin="16,0,0,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="26" Height="26" CornerRadius="7" Background="{StaticResource BrandGradientBrush}">
+                        <Border Width="26" Height="26" CornerRadius="7" Background="{DynamicResource Accent}">
                             <TextBlock Text="↑" Foreground="White" FontWeight="Bold" FontSize="14"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
@@ -40,7 +40,7 @@
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                        <Button Style="{StaticResource TitleBarCloseButton}" ToolTip="关闭" Margin="0,0,6,0" Click="Close_Click">
+                        <Button Style="{StaticResource CloseWindowButton}" ToolTip="关闭" Margin="0,0,6,0" Click="Close_Click">
                             <Path Data="M0,0 L10,10 M10,0 L0,10"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -53,56 +53,61 @@
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="18,14">
                 <StackPanel>
                     <!-- 版本对比 -->
-                    <Border Style="{StaticResource Card}" Padding="14">
+                    <Border Padding="14" Background="{DynamicResource CardBg}"
+                            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12">
                         <StackPanel>
                             <TextBlock Text="有可用的新版本" FontWeight="SemiBold" FontSize="14"/>
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                <TextBlock Text="当前版本" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                <TextBlock Text="当前版本" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="txtCurrent" Margin="8,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                <TextBlock Text="→" Margin="12,0" Foreground="{StaticResource TextSecondaryBrush}"
+                                <TextBlock Text="→" Margin="12,0" Foreground="{DynamicResource TextMuted}"
                                            FontSize="15" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="txtNew" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}"
+                                <TextBlock x:Name="txtNew" FontWeight="Bold" Foreground="{DynamicResource Accent}"
                                            FontSize="15" VerticalAlignment="Center"/>
                             </StackPanel>
-                            <TextBlock x:Name="txtMeta" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
+                            <TextBlock x:Name="txtMeta" FontSize="11.5" Foreground="{DynamicResource TextMuted}"
                                        Margin="0,8,0,0" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="txtWarn" FontSize="11.5" Foreground="{StaticResource WarningBrush}"
+                            <TextBlock x:Name="txtWarn" FontSize="11.5" Foreground="{DynamicResource Warning}"
                                        Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
                         </StackPanel>
                     </Border>
 
                     <!-- 更新说明 -->
-                    <TextBlock Text="更新说明" Style="{StaticResource SectionTitle}" Margin="2,18,0,8"/>
-                    <Border Style="{StaticResource Card}" Padding="14">
+                    <TextBlock Text="更新说明" Style="{StaticResource HeaderTitle}" Margin="2,18,0,8"/>
+                    <Border Padding="14" Background="{DynamicResource CardBg}"
+                            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12">
                         <StackPanel>
                             <TextBox x:Name="txtNotes" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
                                      Height="130" FontSize="12" BorderThickness="0" Background="Transparent"
-                                     Foreground="{StaticResource TextPrimaryBrush}" Padding="0"/>
-                            <TextBlock x:Name="txtNoNotes" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
+                                     Foreground="{DynamicResource TextPrimary}" Padding="0"/>
+                            <TextBlock x:Name="txtNoNotes" FontSize="12" Foreground="{DynamicResource TextMuted}"
                                        TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
-                            <Button x:Name="btnReleasePage" Style="{StaticResource ModernButton}" Content="查看完整发布说明"
+                            <Button x:Name="btnReleasePage" Style="{StaticResource SecondaryButton}" Content="查看完整发布说明"
                                     Width="150" Height="30" HorizontalAlignment="Left" Margin="0,10,0,0"
                                     Click="ReleasePage_Click"/>
                         </StackPanel>
                     </Border>
 
                     <!-- 下载内容：自动升级只用便携包 -->
-                    <TextBlock x:Name="txtAssetTitle" Text="便携包" Style="{StaticResource SectionTitle}" Margin="2,18,0,8"/>
-                    <Border Style="{StaticResource Card}" Padding="14">
+                    <TextBlock x:Name="txtAssetTitle" Text="便携包" Style="{StaticResource HeaderTitle}" Margin="2,18,0,8"/>
+                    <Border Padding="14" Background="{DynamicResource CardBg}"
+                            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="类型" Style="{StaticResource FormLabel}" VerticalAlignment="Center"/>
+                                <TextBlock Text="类型" Style="{StaticResource ParamLabel}" VerticalAlignment="Center"/>
                                 <ComboBox x:Name="cmbKind" Width="260" Margin="10,0,0,0"
                                           DisplayMemberPath="Text" SelectedValuePath="Value"
                                           SelectionChanged="Kind_Changed"/>
                             </StackPanel>
-                            <TextBlock x:Name="txtSize" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
+                            <TextBlock x:Name="txtSize" FontSize="11.5" Foreground="{DynamicResource TextMuted}"
                                        Margin="0,10,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
 
                     <!-- 下载进度 -->
-                    <Border x:Name="panelProgress" Style="{StaticResource Card}" Padding="14" Margin="0,18,0,0"
+                    <Border x:Name="panelProgress" Padding="14" Margin="0,18,0,0"
+                            Background="{DynamicResource CardBg}"
+                            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12"
                             Visibility="Collapsed">
                         <StackPanel>
                             <TextBlock x:Name="txtProgress" FontSize="12"/>
@@ -114,14 +119,14 @@
             </ScrollViewer>
 
             <!-- 底部 -->
-            <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}"
-                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,12">
+            <Border Grid.Row="2" Background="{DynamicResource WindowBgAlt}"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,12">
                 <Grid>
                     <TextBlock x:Name="txtStatus" HorizontalAlignment="Left" VerticalAlignment="Center"
-                               FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
+                               FontSize="11.5" Foreground="{DynamicResource TextMuted}"
                                TextWrapping="Wrap" MaxWidth="300"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button x:Name="btnLater" Style="{StaticResource ModernButton}" Content="稍后再说"
+                        <Button x:Name="btnLater" Style="{StaticResource SecondaryButton}" Content="稍后再说"
                                 Width="94" Height="34" Click="Later_Click"/>
                         <Button x:Name="btnUpgrade" Style="{StaticResource PrimaryButton}" Content="立即升级"
                                 Width="104" Height="34" Margin="10,0,0,0" Click="Upgrade_Click"/>
