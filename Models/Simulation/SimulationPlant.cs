@@ -56,6 +56,15 @@ public abstract class SimulationPlant
         }
     }
 
+    /// <summary>在对象运算锁内更新可调参数，避免与后台线程的单步运算并发读写。</summary>
+    public void UpdateParameters(Action update)
+    {
+        lock (Gate)
+        {
+            update();
+        }
+    }
+
     /// <summary>
     /// 执行一次运算（dt 固定为 10ms），把输出插到下标 0，超出滞后长度的旧数据从尾部丢弃。
     /// I/O 型子类可重写本方法，在不持有 Gate 的情况下完成运算后再调用 StoreOutput。

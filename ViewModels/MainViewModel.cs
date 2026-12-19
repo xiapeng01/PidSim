@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Ports;
 using System.Text;
 using System.Text.Json;
+using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -30,6 +31,8 @@ public sealed class MainViewModel : ObservableObject
     private double _chartOrigin;
     private bool _isRunning;
     private AppTheme _selectedTheme = AppTheme.Light;
+    private bool _hasUpdate;
+    private string _updateText = "";
 
     private PidType _selectedPidType = PidType.Positional;
     private double _kp = 100;
@@ -112,6 +115,7 @@ public sealed class MainViewModel : ObservableObject
         ToggleThemeCommand = new RelayCommand(_ => ToggleTheme());
         ExportParametersCommand = new RelayCommand(_ => ExportParameters());
         ImportParametersCommand = new RelayCommand(_ => ImportParameters(), _ => !IsRunning);
+        CheckUpdateCommand = new RelayCommand(_ => _ = CheckForUpdateAsync(null, true));
 
         RefreshSerialPorts(true);
         RefreshSerialPorts(false);
@@ -129,6 +133,8 @@ public sealed class MainViewModel : ObservableObject
         _isInitializing = false;
         RefreshCommandStates();
         Status = "就绪：可修改参数后点击“开始模拟”";
+
+        _ = AutoCheckUpdateAsync();
     }
 
     public IReadOnlyList<PidType> PidTypes { get; } = Enum.GetValues<PidType>();
@@ -205,6 +211,7 @@ public sealed class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(SetpointMaximum));
 
             SwitchPlant();
+            OnParameterChanged();
         }
     }
 
@@ -216,6 +223,7 @@ public sealed class MainViewModel : ObservableObject
 
     public string PlantParameterHeader => SelectedSimulationModel switch
     {
+        SimulationModel.PumpFlow => "水泵流量计参数",
         SimulationModel.Cooling => "制冷模型参数",
         SimulationModel.Modbus => "Modbus 通信参数",
         _ => "加热模型参数"
@@ -247,6 +255,21 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ToggleThemeCommand { get; }
     public RelayCommand ExportParametersCommand { get; }
     public RelayCommand ImportParametersCommand { get; }
+    public RelayCommand CheckUpdateCommand { get; }
+
+    /// <summary>是否有可用的新版本（供界面显示更新提示）</summary>
+    public bool HasUpdate
+    {
+        get => _hasUpdate;
+        private set => SetProperty(ref _hasUpdate, value);
+    }
+
+    /// <summary>新版本提示文本</summary>
+    public string UpdateText
+    {
+        get => _updateText;
+        private set => SetProperty(ref _updateText, value);
+    }
 
     public bool IsRunning
     {
@@ -361,6 +384,12 @@ public sealed class MainViewModel : ObservableObject
         get => _selectedPidType;
         set
         {
+            if (IsRunning)
+            {
+                OnPropertyChanged(nameof(SelectedPidType));
+                return;
+            }
+
             if (SetProperty(ref _selectedPidType, value))
             {
                 _needsControllerRecreate = true;
@@ -996,20 +1025,26 @@ public sealed class MainViewModel : ObservableObject
         switch (plant)
         {
             case PumpSimulator pump:
-                pump.MinCommand = PumpMinCommand;
-                pump.MaxCommand = PumpMaxCommand;
-                pump.MinOutput = PumpMinOutput;
-                pump.MaxOutput = PumpMaxOutput;
-                pump.TimeConstant = PumpTimeConstant;
-                pump.DelayTime = PumpDelayTime;
+                pump.UpdateParameters(() =>
+                {
+                    pump.MinCommand = PumpMinCommand;
+                    pump.MaxCommand = PumpMaxCommand;
+                    pump.MinOutput = PumpMinOutput;
+                    pump.MaxOutput = PumpMaxOutput;
+                    pump.TimeConstant = PumpTimeConstant;
+                    pump.DelayTime = PumpDelayTime;
+                });
                 break;
 
             case TemperaturePlant temperature:
-                temperature.AmbientTemperature = AmbientTemperature;
-                temperature.MaxDeltaTemperature = MaxTemperatureDelta;
-                temperature.MaxCommand = MaxTemperatureCommand;
-                temperature.TimeConstant = TemperatureTimeConstant;
-                temperature.DelayTime = TemperatureDelayTime;
+                temperature.UpdateParameters(() =>
+                {
+                    temperature.AmbientTemperature = AmbientTemperature;
+                    temperature.MaxDeltaTemperature = MaxTemperatureDelta;
+                    temperature.MaxCommand = MaxTemperatureCommand;
+                    temperature.TimeConstant = TemperatureTimeConstant;
+                    temperature.DelayTime = TemperatureDelayTime;
+                });
                 break;
 
             case ModbusPlant modbus:
@@ -1533,6 +1568,9 @@ public sealed class MainViewModel : ObservableObject
         {
             _needsControllerRecreate = true;
 
+            // 先切换模型（SwitchPlant 会按模型默认值调整 SP/初值），再用文件中的值覆盖。
+            SelectedSimulationModelName = file.SimulationModel;
+
             SelectedPidTypeName = file.PidType;
             Setpoint = file.Setpoint;
             InitialValue = file.InitialValue;
@@ -1592,8 +1630,6 @@ public sealed class MainViewModel : ObservableObject
             OutputRegisterAreaName = file.OutputRegisterAreaName;
             OutputValueTypeName = file.OutputValueTypeName;
             OutputPeriodMs = file.OutputPeriodMs;
-
-            SelectedSimulationModelName = file.SimulationModel;
         }
         finally
         {
@@ -1601,6 +1637,7 @@ public sealed class MainViewModel : ObservableObject
         }
 
         ApplyCurrentParameters();
+        _engine.Reset(InitialValue, 0);
         _samples.Clear();
         _chartOrigin = _engine.Time;
         AppendLocalSample();
@@ -1625,5 +1662,90 @@ public sealed class MainViewModel : ObservableObject
                     (pos.IsSaturated ? "    [输出饱和]" : string.Empty),
                 _ => "未启动"
             };
+    }
+
+    /// <summary>启动后延迟检查新版本；24 小时内不重复请求，避免频繁访问外网。</summary>
+    private async Task AutoCheckUpdateAsync()
+    {
+        try
+        {
+            var settings = UpdateSettings.Load();
+            if (!settings.AutoCheck)
+                return;
+            if (DateTime.Now - settings.LastCheckTime < UpdateSettings.CheckInterval)
+                return;
+
+            settings.LastCheckTime = DateTime.Now;
+            settings.Save();
+
+            await Task.Delay(TimeSpan.FromSeconds(8));
+            await CheckForUpdateAsync(settings.PreferSelfContained, settings.AutoPrompt);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Exception("自动检查更新失败", ex, nameof(AutoCheckUpdateAsync));
+        }
+    }
+
+    private async Task CheckForUpdateAsync(bool? preferSelfContained, bool autoPrompt)
+    {
+        try
+        {
+            Status = "正在检查更新…";
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var (state, info) = await UpdateService.CheckAsync(preferSelfContained, cts.Token);
+
+            switch (state)
+            {
+                case UpdateCheckState.UpdateAvailable when info is not null:
+                    HasUpdate = true;
+                    UpdateText = $"发现新版本 {info.Version}";
+                    Status = $"{UpdateText}，可点击“检查更新”升级";
+                    if (autoPrompt && Application.Current?.MainWindow is not null)
+                        ShowUpdateWindow(info);
+                    break;
+
+                case UpdateCheckState.UpToDate:
+                    HasUpdate = false;
+                    UpdateText = "";
+                    Status = "已是最新版本";
+                    break;
+
+                case UpdateCheckState.Offline:
+                    Status = "检查更新失败：无法连接网络";
+                    break;
+
+                case UpdateCheckState.Failed:
+                    Status = "检查更新失败，请稍后重试";
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Exception("检查更新失败", ex, nameof(CheckForUpdateAsync));
+            Status = "检查更新失败，请稍后重试";
+        }
+    }
+
+    private void ShowUpdateWindow(UpdateInfo info)
+    {
+        var window = new UpdateWindow(this, info)
+        {
+            Owner = Application.Current.MainWindow
+        };
+        window.ShowDialog();
+    }
+
+    /// <summary>升级前停止仿真并退出，让升级助手能覆盖程序文件。</summary>
+    public async Task PrepareForUpgradeAndExitAsync()
+    {
+        if (IsRunning)
+            Stop();
+
+        CloseModbusConnection();
+        _timer.Stop();
+        _plantRunner.Dispose();
+        await Task.Yield();
+        Application.Current?.Shutdown();
     }
 }

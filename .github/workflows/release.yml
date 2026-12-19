@@ -1,99 +1,228 @@
-name: Build and Release
+name: 自动构建并发布 Release
 
+# 每次推送到 main / master 自动构建，并用程序集版本号打标签创建 GitHub Release
+# 产物（资产名固定为 ASCII，客户端据此直接拼下载地址，无需调用 GitHub API）：
+#   - Setup-FD.exe       不含运行时，需本机安装 .NET 10 桌面运行时
+#   - Setup-SC.exe       自带运行时（win-x64），无需安装 .NET
+#   - Portable-FD.zip    不含运行时的便携包（客户端自动升级使用）
+#   - Portable-SC.zip    自带运行时的便携包（客户端自动升级使用）
+#   - SHA256SUMS.txt     四个资产的 SHA-256，供客户端下载后校验
 on:
   push:
-    branches: ['**']
+    branches: [ "main", "master" ]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+# 同一分支的多次推送串行执行，避免并发抢同一个版本标签导致 Release 创建失败
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  # 禁用 MSBuild 节点复用：常驻节点会在步骤结束后仍持有输出句柄，导致 Job 无法结束
+  # （Roslyn 编译器服务保留以加快编译，收尾步骤会统一关闭）
+  MSBUILDDISABLENODEREUSE: 1
+  PROJECT_PATH: PidSimulator/PidSimulator.csproj
+  # 版本号规则（与 csproj 一致）：主版本.次版本.天数.秒数/2
+  PUBLISH_DIR_FD: publish-framework-dependent      # 不含运行时（依赖本机 .NET 10）
+  PUBLISH_DIR_SC: publish-self-contained           # 自带运行时（win-x64）
+  NSI_PATH: installer/PidSimulator.nsi
+  APP_NAME: PidSimulator
+
 jobs:
-  build-release:
-    runs-on: windows-latest
+  release:
+    name: 构建并发布
+    runs-on: windows-latest   # WPF（net10.0-windows）只能在 Windows 上编译；镜像自带 NSIS
+    timeout-minutes: 30       # 兜底：任何步骤卡死也不会无限占用 runner
 
     steps:
-      - name: Checkout
+      - name: 检出代码
         uses: actions/checkout@v4
 
-      - name: Setup .NET
+      - name: 安装 .NET
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
 
-      - name: Compute version once
-        shell: pwsh
-        run: |
-          $base = [datetime]'2000-01-01'
-          $now = Get-Date
-          $days = ($now.Date - $base).Days
-          $seconds = [math]::Floor((($now.Hour * 3600) + ($now.Minute * 60) + $now.Second) / 2)
-          $version = "0.1.$days.$seconds"
-          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
-          Write-Host "Build version: $version"
-
-      - name: Install NSIS
-        shell: pwsh
-        run: |
-          choco install nsis -y --no-progress
-          if ($LASTEXITCODE -ne 0) { throw 'choco install nsis failed' }
-
-          $makensis = @(
-            "${env:ProgramFiles(x86)}\NSIS\makensis.exe",
-            "$env:ProgramFiles\NSIS\makensis.exe",
-            "$env:ChocolateyInstall\bin\makensis.exe"
-          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-
-          if (-not $makensis) { throw 'makensis.exe not found after installing NSIS' }
-
-          "MAKENSIS=$makensis" | Out-File -FilePath $env:GITHUB_ENV -Append
-          Write-Host "makensis: $makensis"
-
-      - name: Publish
-        shell: pwsh
-        run: |
-          dotnet publish PidSimulator.csproj `
-            -c Release `
-            -r win-x64 `
-            --self-contained true `
-            -p:PublishSingleFile=true `
-            -p:DebugType=None `
-            -p:Version=$env:VERSION `
-            -o publish
-          if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
-
-      - name: Read file version
-        shell: pwsh
-        run: |
-          $info = Get-ChildItem -Path obj -Recurse -Filter 'PidSimulator.AssemblyInfo.cs' |
-            Where-Object { $_.FullName -match '\\Release\\' } |
-            Select-Object -First 1
-          if (-not $info) { throw 'Generated AssemblyInfo.cs not found' }
-
-          $content = Get-Content $info.FullName -Raw
-          $version = [regex]::Match($content, 'AssemblyFileVersionAttribute\("([^"]+)"\)').Groups[1].Value
-          if (-not $version) { throw 'AssemblyFileVersion not found in generated AssemblyInfo.cs' }
-
-          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
-          Write-Host "File version: $version"
-
-      - name: Build installer
-        shell: pwsh
-        run: |
-          $publishDir = Join-Path $env:GITHUB_WORKSPACE 'publish'
-          $icon = Join-Path $env:GITHUB_WORKSPACE 'Assets\app.ico'
-          $setup = Join-Path $env:GITHUB_WORKSPACE "PidSimulator-${env:VERSION}-win-x64-setup.exe"
-          & $env:MAKENSIS "/DVERSION=${env:VERSION}" "/DPUBLISH_DIR=$publishDir" "/DICON=$icon" "/DOUTPUT=$setup" "installer/PidSimulator.nsi"
-          if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed' }
-
-          if (-not (Test-Path $setup)) { throw "Installer not found: $setup" }
-
-          "ASSET=$setup" | Out-File -FilePath $env:GITHUB_ENV -Append
-          Write-Host "Installer: $setup"
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
+      - name: 缓存 NuGet 包
+        uses: actions/cache@v4
         with:
-          tag_name: v${{ env.VERSION }}
-          name: PidSimulator ${{ env.VERSION }}
-          files: ${{ env.ASSET }}
-          generate_release_notes: true
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: ${{ runner.os }}-nuget-
+
+      - name: 还原依赖
+        shell: pwsh
+        run: |
+          # 常规依赖 + win-x64 运行时包（自带运行时版本需要），一次还原供两次发布共用
+          dotnet restore "$env:PROJECT_PATH"
+          dotnet restore "$env:PROJECT_PATH" -r win-x64
+
+      - name: 发布（不含运行时）
+        shell: pwsh
+        run: dotnet publish "$env:PROJECT_PATH" -c Release --no-restore -o "$env:PUBLISH_DIR_FD" /p:DebugType=none
+
+      - name: 发布（自带运行时 win-x64）
+        shell: pwsh
+        run: dotnet publish "$env:PROJECT_PATH" -c Release -r win-x64 --self-contained true --no-restore -o "$env:PUBLISH_DIR_SC" /p:DebugType=none
+
+      - name: 读取版本号
+        id: ver
+        shell: pwsh
+        run: |
+          $version = (Get-Item "$env:PUBLISH_DIR_FD/PidSimulator.dll").VersionInfo.FileVersion
+          if ([string]::IsNullOrWhiteSpace($version)) { throw "无法从产物中读取版本号" }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "版本号：$version"
+
+      - name: 生成 NSIS 安装包（两个版本）
+        id: setup
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          # 控制台统一用 UTF-8：否则中文经 pwsh → 原生命令传参时会被按系统代码页截断，
+          # 表现为资产名里的中文变成"."（GitHub 上曾出现 "Modbus.-v1.0.xxx-Setup.exe"）
+          $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
+          $root = (Get-Location).Path
+
+          # 定位 makensis（Windows 镜像通常自带 NSIS，缺失时用 choco 兜底安装）
+          $makensis = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) { $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source }
+          if (-not $makensis) {
+            Write-Host "未发现 NSIS，尝试通过 Chocolatey 安装..."
+            choco install nsis -y --no-progress
+            $makensis = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
+          }
+          if (-not (Test-Path $makensis)) { throw "未找到 makensis（NSIS）" }
+          Write-Host "makensis：$makensis"
+
+          # 许可协议文件（存在时安装包才显示许可页面）
+          $license = ""
+          $srcLicense = Join-Path $root "LICENSE"
+          if (Test-Path $srcLicense) {
+            $license = Join-Path $root "installer\LICENSE.txt"
+            Copy-Item $srcLicense $license -Force
+          } else {
+            Write-Host "::warning::未找到 LICENSE，安装向导将跳过许可页面"
+          }
+
+          # 应用图标（缺失时回退到 NSIS 默认图标，不中断构建）
+          $icon = Join-Path $root 'PidSimulator\Assets\app.ico'
+          if (-not (Test-Path $icon)) {
+            Write-Host "::warning::未找到图标 $icon，使用 NSIS 默认图标"
+            $icon = ""
+          }
+
+          # 路径含空格时才加引号，避免 makensis 对引号的处理差异
+          function Nsis-Path([string]$p) { if ($p -match ' ') { return "`"$p`"" } return $p }
+
+          function New-Installer([string]$publishDir, [string]$outFile, [string]$installKind) {
+            $nsisArgs = @(
+              "/DAPP_VERSION=$env:VERSION"
+              "/DPUBLISH_DIR=$(Nsis-Path (Join-Path $root $publishDir))"
+              "/DOUTFILE=$(Nsis-Path $outFile)"
+              "/DINSTALL_KIND=$installKind"
+            )
+            if ($license) { $nsisArgs += "/DLICENSE_FILE=$(Nsis-Path $license)" }
+            if ($icon)    { $nsisArgs += "/DICON_FILE=$(Nsis-Path $icon)" }
+            $nsisArgs += "$env:NSI_PATH"
+
+            & $makensis $nsisArgs
+            # makensis 对“警告”也可能返回非 0，真正失败时不会生成安装包，以下面这条为准
+            if ($LASTEXITCODE -ne 0) { Write-Host "::warning::makensis 退出码 $LASTEXITCODE（可能是警告）" }
+            if (-not (Test-Path $outFile)) { throw "安装包生成失败，未找到产物：$outFile" }
+            Write-Host "安装包 $(Split-Path $outFile -Leaf)：$((Get-Item $outFile).Length / 1MB) MB"
+          }
+
+          # 资产名固定用 ASCII：客户端按“版本号 + 固定名”直接拼下载地址，
+          # 无需调用 GitHub API 查资产列表（未认证 API 只有 60 次/小时，且按出口 IP 计）
+          $setupFd = Join-Path $root "Setup-FD.exe"
+          $setupSc = Join-Path $root "Setup-SC.exe"
+          New-Installer $env:PUBLISH_DIR_FD $setupFd "FD"
+          New-Installer $env:PUBLISH_DIR_SC $setupSc "SC"
+
+          # 便携 ZIP：解压即用，不写注册表、不需要管理员权限。
+          # 便携部署下客户端可自行解压覆盖程序目录完成升级，从而免掉 UAC 提权。
+          function New-PortableZip([string]$publishDir, [string]$outFile) {
+            # Compress-Archive 会把中文名按系统代码页处理，可能出现乱码；
+            # 这里直接调用 ZipFile，文件名以 UTF-8 写入条目，兼容性更好
+            # PowerShell 7 默认就能解析该类型；5.1 需要显式加载程序集。
+            # 反过来在 7 里对 .NET Framework 兼容程序集直接 Add-Type 会失败，
+            # 因此先判断类型是否存在，再决定要不要加载。
+            if (-not ('System.IO.Compression.ZipFile' -as [type])) {
+              Add-Type -AssemblyName System.IO.Compression.FileSystem
+            }
+            if (Test-Path $outFile) { Remove-Item $outFile -Force }
+            [IO.Compression.ZipFile]::CreateFromDirectory(
+              (Resolve-Path $publishDir).Path,
+              $outFile,
+              [IO.Compression.CompressionLevel]::Optimal,
+              $false)   # 不包含顶层目录，解压后直接就是程序文件
+            Write-Host "便携包 $(Split-Path $outFile -Leaf)：$((Get-Item $outFile).Length / 1MB) MB"
+          }
+          $zipFd = Join-Path $root "Portable-FD.zip"
+          $zipSc = Join-Path $root "Portable-SC.zip"
+          New-PortableZip $env:PUBLISH_DIR_FD $zipFd
+          New-PortableZip $env:PUBLISH_DIR_SC $zipSc
+
+          # 校验和：客户端下载后比对，防止传输损坏或被中间人替换
+          $sums = Join-Path $root "SHA256SUMS.txt"
+          $lines = @()
+          foreach ($f in @($setupFd, $setupSc, $zipFd, $zipSc)) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path $f).Hash.ToLower()
+            $lines += "$hash  $(Split-Path $f -Leaf)"
+          }
+          [IO.File]::WriteAllLines($sums, $lines, [Text.UTF8Encoding]::new($false))
+
+          "setup_fd=$setupFd" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "setup_sc=$setupSc" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "zip_fd=$zipFd" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "zip_sc=$zipSc" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "sums=$sums" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: 上传安装包构件
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_NAME }}-v${{ steps.ver.outputs.version }}
+          path: |
+            ${{ steps.setup.outputs.setup_fd }}
+            ${{ steps.setup.outputs.setup_sc }}
+            ${{ steps.setup.outputs.zip_fd }}
+            ${{ steps.setup.outputs.zip_sc }}
+            ${{ steps.setup.outputs.sums }}
+
+      - name: 创建 GitHub Release 并上传安装包
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_PAGER: cat                       # 避免 gh 意外进入分页器而卡住
+          VERSION: ${{ steps.ver.outputs.version }}
+          SETUP_FD: ${{ steps.setup.outputs.setup_fd }}
+          SETUP_SC: ${{ steps.setup.outputs.setup_sc }}
+          ZIP_FD: ${{ steps.setup.outputs.zip_fd }}
+          ZIP_SC: ${{ steps.setup.outputs.zip_sc }}
+          SUMS: ${{ steps.setup.outputs.sums }}
+        run: |
+          $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+          $tag = "v$env:VERSION"
+          # 同一秒内的再次推送会导致标签冲突，此时追加运行号保证唯一
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $tag = "$tag.$env:GITHUB_RUN_NUMBER" }
+          gh release create $tag $env:SETUP_FD $env:SETUP_SC $env:ZIP_FD $env:ZIP_SC $env:SUMS `
+            --title "$env:APP_NAME v$env:VERSION" `
+            --generate-notes `
+            --target $env:GITHUB_SHA
+
+      - name: 关闭编译常驻进程
+        if: always()                          # 防止残留进程持有输出句柄导致 Job 不结束
+        shell: pwsh
+        run: |
+          dotnet build-server shutdown
+          Get-Process -Name MSBuild,VBCSCompiler -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

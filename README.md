@@ -12,7 +12,8 @@
 - Modbus 支持输入寄存器/保持寄存器、Int16/UInt16/Int32/UInt32/Float、四种字节序，以及“只监控输入”模式
 - 实时曲线（左轴设定值/过程值，右轴 PID 输出）、指标卡片、控制器诊断信息
 - 参数导入/导出（`.pidsim`）
-- 每次构建自动生成版本号；推送后由 GitHub Actions 生成 NSIS 安装包并发布到 Release
+- 每次构建自动生成 UTC 版本号；push 到主分支后 GitHub Actions 发布安装包、便携包与校验和
+- 客户端自动检查更新：确认后下载便携包、校验 SHA-256，由升级助手覆盖并拉起新版本
 - 亮色/暗色主题切换
 
 ## 环境要求
@@ -150,18 +151,30 @@ Ki × 0.1 × Σe ≥ (Ta − SP) × 3000 / ΔT
 
 ## 自动版本与发布
 
-每次构建按 `0.1.天数.秒数/2` 动态生成版本号：
+每次构建按 `0.1.天数.秒数/2` 动态生成版本号，时间统一用 **UTC** 计算，避免 CI runner 与本地时区不同导致版本判定失真：
 
 - 第三段：自 2000-01-01 起的天数
 - 第四段：当天零点起经过秒数的一半（程序集版本号每段上限 65534）
-- `FileVersion` / `InformationalVersion` 使用该动态版本；`AssemblyVersion` 固定为 `0.1.0.0`，避免 WPF 标记编译时版本漂移
+- `AssemblyVersion` / `FileVersion` / `InformationalVersion` 都使用该动态版本；客户端据此判断新旧
 
-推送到任意分支后，GitHub Actions（`.github/workflows/release.yml`）会：
+推送到 `main` / `master` 后，GitHub Actions（`.github/workflows/release.yml`）会：
 
-1. 一次性计算版本号并通过 `-p:Version` 传给构建
-2. 发布 `win-x64` 自包含单文件程序
-3. 使用 `installer/PidSimulator.nsi` 生成安装包
-4. 创建 Release，标签为 `v<版本号>`，附件为 `PidSimulator-<版本号>-win-x64-setup.exe`
+1. 分别发布“不含运行时（FD）”和“自带运行时 win-x64（SC）”两个版本
+2. 用 `installer/PidSimulator.nsi` 生成 `Setup-FD.exe` / `Setup-SC.exe`
+3. 生成 `Portable-FD.zip` / `Portable-SC.zip` 便携包
+4. 生成 `SHA256SUMS.txt`（四个资产的 SHA-256）
+5. 创建 Release，标签为 `v<版本号>`，上传以上五个资产
+
+资产名固定为 ASCII，客户端直接拼接下载地址，不依赖 GitHub API 配额。
+
+## 客户端自动升级
+
+程序启动约 8 秒后自动检查新版本（24 小时内只检查一次），也可随时点击工具栏“检查更新”。升级链路：**检测 → 对话框确认 → 下载便携包 → SHA-256 校验 → 解压到暂存目录 → 升级助手覆盖程序目录 → 拉起新版本**。
+
+- 便携部署（程序目录可写）：不弹 UAC，直接覆盖
+- 安装部署（Program Files）：助手以管理员权限启动，弹一次 UAC；拒绝后给出中文提示
+- 升级助手从**暂存目录里的新版 exe** 启动，按主进程 PID 精确等待退出，覆盖后经 `explorer.exe` 降权启动新版本
+- 设置保存在 `%USERPROFILE%\Documents\PidSimulator\UpdateSettings.json`（自动检查、跳过间隔、包类型偏好）；日志在 `%LOCALAPPDATA%\PidSimulator\Logs\`
 
 ## 项目结构
 
@@ -179,9 +192,13 @@ PidSimulator/
 │  └─ Simulation/           仿真对象、Modbus 设备、滞后缓存、10ms 运算线程、仿真引擎
 ├─ Controls/                双 Y 轴曲线控件
 ├─ Themes/                  亮色/暗色主题画刷
-└─ Services/                主题服务
+├─ Services/                主题服务
+├─ UpdateService.cs         版本检测、资产定位、下载校验与解压
+├─ UpdateHelper.cs          升级助手：等待退出、覆盖文件、拉起新版本
+├─ UpdateSettings.cs        更新偏好持久化
+├─ UpdateWindow.xaml(.cs)   升级确认对话框
+└─ AppLogger.cs             全局日志与升级日志
 ```
- 
 
 ## 许可
 

@@ -188,20 +188,29 @@ public sealed class ChartCanvas : Canvas
 
         ObservableCollection<ChartSample>? samples = Samples;
 
-        double processMin = 0;
-        double processMax = 0;
-        double outputMin = 0;
-        double outputMax = 0;
+        double processMin = double.PositiveInfinity;
+        double processMax = double.NegativeInfinity;
+        double outputMin = double.PositiveInfinity;
+        double outputMax = double.NegativeInfinity;
 
         if (samples is { Count: > 0 })
         {
             foreach (ChartSample s in samples)
             {
+                if (!double.IsFinite(s.Setpoint) || !double.IsFinite(s.ProcessValue) || !double.IsFinite(s.Output))
+                    continue;
+
                 processMin = Math.Min(processMin, Math.Min(s.Setpoint, s.ProcessValue));
                 processMax = Math.Max(processMax, Math.Max(s.Setpoint, s.ProcessValue));
                 outputMin = Math.Min(outputMin, s.Output);
                 outputMax = Math.Max(outputMax, s.Output);
             }
+        }
+
+        if (double.IsInfinity(processMin))
+        {
+            processMin = processMax = 0;
+            outputMin = outputMax = 0;
         }
 
         (processMin, processMax) = MathUtil.ExpandRange(processMin, processMax);
@@ -296,8 +305,11 @@ public sealed class ChartCanvas : Canvas
 
             foreach (ChartSample sample in samples)
             {
-                double x = left + (sample.Time - timeMin) / (timeMax - timeMin) * plotWidth;
                 double value = valueSelector(sample);
+                if (!double.IsFinite(sample.Time) || !double.IsFinite(value))
+                    continue;
+
+                double x = left + (sample.Time - timeMin) / (timeMax - timeMin) * plotWidth;
                 double y = top + (1.0 - (value - valueMin) / (valueMax - valueMin)) * plotHeight;
 
                 Point point = new(x, y);
@@ -317,7 +329,7 @@ public sealed class ChartCanvas : Canvas
         dc.DrawGeometry(null, pen, geometry);
     }
 
-    private static void DrawText(
+    private void DrawText(
         DrawingContext dc,
         string text,
         double x,
@@ -333,7 +345,7 @@ public sealed class ChartCanvas : Canvas
             new Typeface("Segoe UI"),
             fontSize,
             brush,
-            1.25);
+            VisualTreeHelper.GetDpi(this).PixelsPerDip);
 
         double textX = alignment switch
         {

@@ -2,9 +2,9 @@ namespace PidSimulator.Models.Pid;
 
 public sealed class PidParameters
 {
-    public double Kp { get; init; } = 300;
-    public double Ki { get; init; } = 30;
-    public double Kd { get; init; } = 20;
+    public double Kp { get; init; } = 100;
+    public double Ki { get; init; } = 200;
+    public double Kd { get; init; } = 0;
 
     public double OutputMin { get; init; } = -3000;
     public double OutputMax { get; init; } = 3000;

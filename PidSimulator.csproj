@@ -9,24 +9,28 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
 
+  <!-- 版本号：主版本.次版本.自基准日天数.当日 UTC 秒数/2。
+       必须用 UTC：CI runner 与本地时区不同，用本地时间会让本地构建版本恒大于线上版本，
+       客户端 UpdateService.CurrentVersion 的判定就会失真。 -->
   <PropertyGroup>
     <VersionMajor>0</VersionMajor>
     <VersionMinor>1</VersionMinor>
-    <VersionBaseDate>2000-01-01</VersionBaseDate>
-    <BuildTimestamp>$([System.DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss'))</BuildTimestamp>
-    <BuildDays>$([System.DateTime]::Parse($(BuildTimestamp)).Date.Subtract($([System.DateTime]::Parse($(VersionBaseDate)))).Days)</BuildDays>
-    <BuildHour>$([System.DateTime]::Parse($(BuildTimestamp)).TimeOfDay.Hours)</BuildHour>
-    <BuildMinute>$([System.DateTime]::Parse($(BuildTimestamp)).TimeOfDay.Minutes)</BuildMinute>
-    <BuildSecond>$([System.DateTime]::Parse($(BuildTimestamp)).TimeOfDay.Seconds)</BuildSecond>
-    <BuildSeconds>$([MSBuild]::Add($([MSBuild]::Multiply($(BuildHour), 3600)), $([MSBuild]::Add($([MSBuild]::Multiply($(BuildMinute), 60)), $(BuildSecond)))))</BuildSeconds>
-    <!-- .NET 程序集版本号每段最大 65534，第四段采用标准 .NET 自动版本号规则：当天秒数 / 2 -->
-    <BuildRevision>$([System.Convert]::ToInt32($([System.Math]::Floor($([MSBuild]::Divide($(BuildSeconds), 2))))))</BuildRevision>
-    <Version>$(VersionMajor).$(VersionMinor).$(BuildDays).$(BuildRevision)</Version>
-    <!-- WPF 标记编译可能在另一个 MSBuild 节点重新求值项目；固定 AssemblyVersion 可避免 BAML 与程序集版本不一致 -->
-    <AssemblyVersion>$(VersionMajor).$(VersionMinor).0.0</AssemblyVersion>
-    <FileVersion>$(Version)</FileVersion>
-    <InformationalVersion>$(Version)</InformationalVersion>
+    <VersionEpoch>2000-01-01</VersionEpoch>
+    <Version>$(VersionMajor).$(VersionMinor).0.0</Version>
   </PropertyGroup>
+
+  <Target Name="ComputeVersion" BeforeTargets="BeforeBuild">
+    <PropertyGroup>
+      <_Days>$([System.DateTime]::UtcNow.Subtract($([System.DateTime]::Parse('$(VersionEpoch)'))).Days)</_Days>
+      <_Seconds>$([System.DateTime]::UtcNow.TimeOfDay.TotalSeconds)</_Seconds>
+      <_Revision>$([System.Convert]::ToInt32($([System.Math]::Floor($([MSBuild]::Divide($(_Seconds), 2))))))</_Revision>
+      <Version>$(VersionMajor).$(VersionMinor).$(_Days).$(_Revision)</Version>
+      <AssemblyVersion>$(Version)</AssemblyVersion>
+      <FileVersion>$(Version)</FileVersion>
+      <InformationalVersion>$(Version)</InformationalVersion>
+    </PropertyGroup>
+    <Message Importance="high" Text="版本：$(Version)（自 $(VersionEpoch) 起 $(_Days) 天）" />
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="NModbus.Extensions" Version="0.3.0" />

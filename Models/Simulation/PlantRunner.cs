@@ -22,7 +22,13 @@ public sealed class PlantRunner : IDisposable
 
     public bool IsRunning => _running;
 
-    public Exception? LastError { get; private set; }
+    private volatile Exception? _lastError;
+
+    public Exception? LastError
+    {
+        get => _lastError;
+        private set => _lastError = value;
+    }
 
     public void Start()
     {

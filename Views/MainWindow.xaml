@@ -86,6 +86,8 @@
                 <StackPanel Orientation="Horizontal">
                     <Ellipse Width="7" Height="7" Fill="{DynamicResource Success}" Margin="0,0,7,0"/>
                     <TextBlock Text="{Binding Status}" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                    <TextBlock Text="{Binding UpdateText}" Foreground="{DynamicResource Accent}"
+                               FontSize="12" Margin="12,0,0,0"/>
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -115,6 +117,9 @@
                             Style="{StaticResource SecondaryButton}"
                             IsEnabled="{Binding CanSwitchStructure}"
                             Command="{Binding ImportParametersCommand}"/>
+                    <Button Content="检查更新" Width="84" Margin="8,0,0,0"
+                            Style="{StaticResource SecondaryButton}"
+                            Command="{Binding CheckUpdateCommand}"/>
                 </StackPanel>
             </Grid>
         </Border>
