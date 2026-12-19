@@ -27,7 +27,7 @@ env:
   # 禁用 MSBuild 节点复用：常驻节点会在步骤结束后仍持有输出句柄，导致 Job 无法结束
   # （Roslyn 编译器服务保留以加快编译，收尾步骤会统一关闭）
   MSBUILDDISABLENODEREUSE: 1
-  PROJECT_PATH: PidSimulator/PidSimulator.csproj
+  PROJECT_PATH: PidSimulator.csproj
   # 版本号规则（与 csproj 一致）：主版本.次版本.天数.秒数/2
   PUBLISH_DIR_FD: publish-framework-dependent      # 不含运行时（依赖本机 .NET 10）
   PUBLISH_DIR_SC: publish-self-contained           # 自带运行时（win-x64）
@@ -114,7 +114,7 @@ jobs:
           }
 
           # 应用图标（缺失时回退到 NSIS 默认图标，不中断构建）
-          $icon = Join-Path $root 'PidSimulator\Assets\app.ico'
+          $icon = Join-Path $root 'Assets\app.ico'
           if (-not (Test-Path $icon)) {
             Write-Host "::warning::未找到图标 $icon，使用 NSIS 默认图标"
             $icon = ""
